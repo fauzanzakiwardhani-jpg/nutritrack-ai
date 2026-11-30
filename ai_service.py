@@ -10,6 +10,7 @@ Fitur:
 import base64
 import concurrent.futures
 import os
+import streamlit as st
 
 from dotenv import load_dotenv
 from google import genai
@@ -17,7 +18,17 @@ from google.genai import types
 from pydantic import BaseModel, Field
 
 load_dotenv()
-API_KEY = os.getenv("GEMINI_API_KEY")
+
+def _load_api_key() -> str:
+    key = ""
+    try:
+        key = st.secrets.get("GEMINI_API_KEY", "")
+    except Exception:
+        pass
+    key = key or os.getenv("GEMINI_API_KEY", "")
+    return key.strip().strip('"').strip("'").strip()
+
+API_KEY = _load_api_key()
 
 # Ganti di sini jika Google merilis model lebih baru / model ini dideprecate.
 GEMINI_MODEL = "gemini-3.6-flash"
