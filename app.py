@@ -44,7 +44,7 @@ st.set_page_config(
 
 api_key = ai_service.API_KEY  # sudah di-load dari .env oleh ai_service
 if not api_key:
-    st.error("GEMINI_API_KEY tidak ditemukan di file .env!")
+    st.error("GEMINI_API_KEY tidak ditemukan di Secrets Streamlit!")
 
 DB_NAME = "gizi_app.db"
 UPLOAD_DIR = "uploads"
@@ -75,7 +75,7 @@ def show_ai_error(e: Exception):
     if isinstance(e, AITimeoutError):
         st.error(f"⏱️ {e} Periksa koneksi internet lalu coba lagi.")
     elif isinstance(e, AINotConfiguredError):
-        st.error("API Key belum terkonfigurasi! Isi GEMINI_API_KEY di file .env.")
+        st.error("API Key belum terkonfigurasi! Isi GEMINI_API_KEY di Secrets.")
     elif isinstance(e, ValueError):
         # Termasuk pydantic ValidationError -> JSON terpotong / tidak sesuai skema
         st.error(f"Respons AI tidak bisa dibaca (kemungkinan terpotong). Coba lagi atau persingkat deskripsi. Detail: {e}")
@@ -316,7 +316,7 @@ def inject_sidebar_autocollapse():
 st.markdown("""
 <div class="app-header">
     <h1>NutriTrack AI</h1>
-    <p>Asisten AI Pengenal Gizi, Pengukur Kalori & Analisis Nutrisi Harian — cukup foto makananmu, sisanya biar AI yang hitung.</p>
+    <p>Foto makananmu, AI yang menghitung kalori dan gizinya.</p>
 </div>
 """, unsafe_allow_html=True)
 
