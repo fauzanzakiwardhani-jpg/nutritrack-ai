@@ -231,9 +231,9 @@ div[data-testid="stToast"], div[data-testid="stToast"] *, [data-testid="stToastC
     box-shadow: 0 24px 60px -24px rgba(20,33,27,.25); padding: 2rem 2.2rem; margin-top: .5rem;
     animation: rise .6s var(--ease) both;
 }
-[class*="st-key-chart_card"] {
+[class*="st-key-chart_card"], [class*="st-key-profile_card"] {
     background: var(--surface); border-radius: var(--r-lg); border: 1px solid var(--line);
-    box-shadow: var(--shadow); padding: 1.5rem;
+    box-shadow: var(--shadow); padding: 1.5rem; margin-bottom: 1rem;
 }
 
 /* ---------- RESPONSIF ---------- */
