@@ -14,6 +14,7 @@ from PIL import Image
 
 import ai_service
 from ai_service import AINotConfiguredError, AITimeoutError
+from styles import CUSTOM_CSS
 
 try:
     from fpdf import FPDF
@@ -42,7 +43,7 @@ st.set_page_config(
     initial_sidebar_state="expanded"
 )
 
-api_key = ai_service.API_KEY  # sudah di-load dari .env oleh ai_service
+api_key = ai_service.API_KEY  # dibaca oleh ai_service dari Secrets / environment variable
 if not api_key:
     st.error("GEMINI_API_KEY tidak ditemukan di Secrets Streamlit!")
 
@@ -93,10 +94,10 @@ def show_ai_error(e: Exception):
 
 
 # ----------------------------------------------------
-# 2. CUSTOM CSS INJECTION
+# 2. CUSTOM CSS INJECTION (lihat styles.py)
 # ----------------------------------------------------
-from styles import CUSTOM_CSS
 st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
+
 
 # ----------------------------------------------------
 # 4. PASSWORD HASHING (stdlib only — hashlib.pbkdf2_hmac + salt acak)
@@ -329,8 +330,7 @@ if "logged_in_user_id" not in st.session_state:
 
 if st.session_state.logged_in_user_id is None:
     col_a, col_b, col_c = st.columns([1, 1.4, 1])
-    with col_b:
-        st.markdown('<div class="auth-card">', unsafe_allow_html=True)
+    with col_b, st.container(key="auth_card"):
         tab_login, tab_register = st.tabs(["Login", "Daftar Akun"])
 
         with tab_login:
@@ -409,8 +409,6 @@ if st.session_state.logged_in_user_id is None:
                         except sqlite3.IntegrityError:
                             st.error("Username atau email sudah terdaftar. Coba yang lain.")
 
-        st.markdown('</div>', unsafe_allow_html=True)
-
     st.stop()  # Hentikan render lebih lanjut — sidebar & fitur utama hanya untuk yang sudah login
 
 
@@ -425,6 +423,17 @@ if active_user is None:
 
 active_user_id = active_user["id"]
 default_goal = active_user["goal"] or "Jaga Berat Badan"
+
+# Target makro & air diambil dari data tersimpan (diubah lewat menu "Profil Saya")
+_cur_target_cal = active_user["target_calories"] or 1800
+auto_p, auto_c, auto_f = default_macro_split(_cur_target_cal)
+if active_user["custom_macro_mode"]:
+    target_protein_g = float(active_user["target_protein_g"] or auto_p)
+    target_carbs_g = float(active_user["target_carbs_g"] or auto_c)
+    target_fat_g = float(active_user["target_fat_g"] or auto_f)
+else:
+    target_protein_g, target_carbs_g, target_fat_g = auto_p, auto_c, auto_f
+target_water_ml = int(active_user["target_water_ml"] or 2000)
 
 
 # ----------------------------------------------------
@@ -456,7 +465,7 @@ with st.sidebar:
 
     inject_sidebar_autocollapse()
 
-    menu_options = ["Log & Rekomendasi", "Input Makanan", "Hidrasi", "Analytics & Trend", "Export Data"]
+    menu_options = ["Log & Rekomendasi", "Input Makanan", "Hidrasi", "Analytics & Trend", "Export Data", "Profil Saya"]
     menu_raw = st.radio(
         "Pilih Halaman:",
         menu_options,
@@ -475,62 +484,7 @@ with st.sidebar:
     )
 
     st.divider()
-    st.markdown("### 👤 Profil")
-
-    name = st.text_input("Nama Pengguna", active_user["name"])
-    age = st.number_input("Usia (tahun)", 10, 100, int(active_user["age"] or 22))
-    gender = st.selectbox("Jenis Kelamin", ["Laki-laki", "Perempuan"], index=0 if active_user["gender"] == "Laki-laki" else 1)
-    height = st.number_input("Tinggi Badan (cm)", 100.0, 250.0, float(active_user["height_cm"] or 170.0))
-    weight = st.number_input("Berat Badan (kg)", 30.0, 200.0, float(active_user["weight_kg"] or 65.0))
-
-    activity = st.selectbox(
-        "Aktivitas Harian", ACTIVITY_OPTIONS,
-        index=ACTIVITY_OPTIONS.index(active_user["activity_level"]) if active_user["activity_level"] in ACTIVITY_OPTIONS else 0
-    )
-    goal = st.selectbox(
-        "Target Kesehatan", GOAL_OPTIONS,
-        index=GOAL_OPTIONS.index(active_user["goal"]) if active_user["goal"] in GOAL_OPTIONS else 0
-    )
-
-    st.divider()
-    st.markdown("### 🎯 Target Makronutrisi")
-    custom_macro_mode = st.checkbox(
-        "Gunakan target makro kustom (Keto / Bulking / Low Carb, dll)",
-        value=bool(active_user["custom_macro_mode"])
-    )
-
-    current_target_calories = active_user["target_calories"] or 1800
-    auto_p, auto_c, auto_f = default_macro_split(current_target_calories)
-
-    if custom_macro_mode:
-        target_protein_g = st.number_input("Target Protein (g)", 0.0, 400.0, float(active_user["target_protein_g"] or auto_p))
-        target_carbs_g = st.number_input("Target Karbohidrat (g)", 0.0, 600.0, float(active_user["target_carbs_g"] or auto_c))
-        target_fat_g = st.number_input("Target Lemak (g)", 0.0, 300.0, float(active_user["target_fat_g"] or auto_f))
-    else:
-        target_protein_g, target_carbs_g, target_fat_g = auto_p, auto_c, auto_f
-        st.caption(f"Otomatis dari target kalori: Protein {auto_p}g · Karbo {auto_c}g · Lemak {auto_f}g")
-
-    st.divider()
-    st.markdown("### 💧 Target Hidrasi")
-    target_water_ml = st.number_input("Target Air Harian (ml)", 500, 5000, int(active_user["target_water_ml"] or 2000), step=100)
-
-    if st.button("Simpan & Hitung Ulang", use_container_width=True, type="primary"):
-        target_cal = calculate_target(weight, height, age, gender, activity, goal)
-        with sqlite3.connect(DB_NAME) as conn:
-            cursor = conn.cursor()
-            cursor.execute('''
-                UPDATE users SET
-                    name = ?, age = ?, gender = ?, height_cm = ?, weight_kg = ?,
-                    activity_level = ?, goal = ?, target_calories = ?,
-                    target_protein_g = ?, target_carbs_g = ?, target_fat_g = ?,
-                    custom_macro_mode = ?, target_water_ml = ?
-                WHERE id = ?
-            ''', (name, age, gender, height, weight, activity, goal, target_cal,
-                  target_protein_g, target_carbs_g, target_fat_g,
-                  1 if custom_macro_mode else 0, target_water_ml, active_user_id))
-            conn.commit()
-        st.success(f"Profil diperbarui! Target baru: {target_cal} kcal/hari")
-        st.rerun()
+    st.caption("👤 Ubah data diri & target harian di menu **Profil Saya**.")
 
     st.divider()
     st.markdown("Pengaturan Data")
@@ -598,40 +552,20 @@ if "Log & Rekomendasi" in menu_selection:
     st.markdown('<div class="section-label">Ringkasan</div>', unsafe_allow_html=True)
     st.markdown("### Kalori Hari Ini")
 
-    k1, k2, k3 = st.columns(3)
-    with k1:
-        st.markdown(f"""
-        <div class="metric-card metric-hero">
-            <div class="metric-icon icon-cal">🔥</div>
-            <div class="metric-label">Asupan Kalori</div>
-            <div class="metric-value">{total_cals:.0f} <span class="metric-sub">/ {target:.0f} kcal</span></div>
-        </div>
-        """, unsafe_allow_html=True)
-
-    with k2:
-        st.markdown(f"""
-        <div class="metric-card">
-            <div class="metric-icon icon-left">⚡</div>
-            <div class="metric-label">Sisa Kuota Kalori</div>
-            <div class="metric-value" style="color: {'#059669' if sisa >= 0 else '#dc2626'};">{sisa:.0f} <span class="metric-sub">kcal</span></div>
-        </div>
-        """, unsafe_allow_html=True)
-
-    with k3:
-        pct = min((total_cals / target) * 100, 100) if target > 0 else 0
-        st.markdown(f"""
-        <div class="metric-card">
-            <div class="metric-icon icon-target">🎯</div>
-            <div class="metric-label">Pencapaian Target</div>
-            <div class="metric-value">{pct:.1f}%</div>
-        </div>
-        """, unsafe_allow_html=True)
-
-    pct_width = min((total_cals / target) * 100, 100) if target > 0 else 0
-    bar_class = "over" if sisa < 0 else ""
+    pct = min((total_cals / target) * 100, 100) if target > 0 else 0
+    ring_cls = "over" if sisa < 0 else ""
     st.markdown(f"""
-    <div class="progress-wrap">
-        <div class="progress-fill {bar_class}" style="width: {pct_width}%;"></div>
+    <div class="hero-card">
+        <div class="ring {ring_cls}" style="--p:{pct:.1f}">
+            <div class="ring-inner">
+                <div class="ring-num">{total_cals:.0f}</div>
+                <div class="ring-unit">dari {target:.0f} kcal</div>
+            </div>
+        </div>
+        <div class="hero-stats">
+            <div><div class="hs-label">Sisa kuota</div><div class="hs-value">{sisa:.0f} kcal</div></div>
+            <div><div class="hs-label">Pencapaian</div><div class="hs-value">{pct:.0f}%</div></div>
+        </div>
     </div>
     """, unsafe_allow_html=True)
 
@@ -1172,17 +1106,16 @@ elif "Analytics & Trend" in menu_selection:
             domain=False
         )
 
-        st.markdown('<div class="metric-card" style="padding: 1.5rem;">', unsafe_allow_html=True)
-        st.altair_chart(chart, use_container_width=True)
-        st.markdown("""
-        <div style="display:flex; gap:1.5rem; margin-top:0.6rem; font-size:0.85rem; color:#64748b; flex-wrap:wrap;">
-            <span>🟢 <b style="color:#0f172a;">Hijau</b> — sesuai target</span>
-            <span>🔴 <b style="color:#0f172a;">Merah</b> — melebihi target</span>
-            <span>📈 <b style="color:#0f172a;">Garis Hijau Tua</b> — rata-rata bergerak 3 hari</span>
-            <span>┄ <b style="color:#0f172a;">Garis Putus-putus Merah</b> — target harian</span>
-        </div>
-        """, unsafe_allow_html=True)
-        st.markdown('</div>', unsafe_allow_html=True)
+        with st.container(key="chart_card_kcal"):
+            st.altair_chart(chart, use_container_width=True)
+            st.markdown("""
+            <div style="display:flex; gap:1.5rem; margin-top:0.6rem; font-size:0.85rem; color:#64748b; flex-wrap:wrap;">
+                <span>🟢 <b style="color:#0f172a;">Hijau</b> — sesuai target</span>
+                <span>🔴 <b style="color:#0f172a;">Merah</b> — melebihi target</span>
+                <span>📈 <b style="color:#0f172a;">Garis Hijau Tua</b> — rata-rata bergerak 3 hari</span>
+                <span>┄ <b style="color:#0f172a;">Garis Putus-putus Merah</b> — target harian</span>
+            </div>
+            """, unsafe_allow_html=True)
 
         st.markdown("<br>", unsafe_allow_html=True)
         col_s1, col_s2, col_s3 = st.columns(3)
@@ -1249,9 +1182,8 @@ elif "Analytics & Trend" in menu_selection:
 
         water_chart = (water_bars + water_rule).properties(height=280).configure_view(strokeWidth=0).configure_axis(domain=False)
 
-        st.markdown('<div class="metric-card" style="padding: 1.5rem;">', unsafe_allow_html=True)
-        st.altair_chart(water_chart, use_container_width=True)
-        st.markdown('</div>', unsafe_allow_html=True)
+        with st.container(key="chart_card_water"):
+            st.altair_chart(water_chart, use_container_width=True)
     else:
         st.markdown("""
         <div class="empty-state">
@@ -1376,6 +1308,133 @@ elif "Export Data" in menu_selection:
 
 
 # ====================================================
+# PAGE 6: PROFIL SAYA (EDIT DATA DIRI)
+# ====================================================
+elif "Profil Saya" in menu_selection:
+    _pflash = st.session_state.pop("profile_flash", None)
+    if _pflash:
+        st.success(_pflash)
+
+    st.markdown('<div class="section-label">Akun</div>', unsafe_allow_html=True)
+    st.markdown("### Profil Saya")
+    st.caption("Ubah data dirimu kapan saja. Target kalori dihitung ulang otomatis saat data tubuh atau tujuanmu berubah.")
+
+    # ---------- DATA DIRI ----------
+    with st.container(key="profile_card_info"):
+        st.markdown("#### Data diri")
+        with st.form("profile_form"):
+            p_name = st.text_input("Nama lengkap", active_user["name"] or "")
+            pc1, pc2 = st.columns(2)
+            with pc1:
+                p_username = st.text_input("Username", active_user["username"] or "")
+            with pc2:
+                p_email = st.text_input("Email", active_user["email"] or "")
+
+            pc3, pc4 = st.columns(2)
+            with pc3:
+                p_age = st.number_input("Usia (tahun)", 10, 100, int(active_user["age"] or 22))
+                p_height = st.number_input("Tinggi badan (cm)", 100.0, 250.0, float(active_user["height_cm"] or 170.0))
+                p_activity = st.selectbox(
+                    "Tingkat aktivitas", ACTIVITY_OPTIONS,
+                    index=ACTIVITY_OPTIONS.index(active_user["activity_level"]) if active_user["activity_level"] in ACTIVITY_OPTIONS else 0
+                )
+            with pc4:
+                p_gender = st.selectbox("Jenis kelamin", ["Laki-laki", "Perempuan"], index=0 if active_user["gender"] == "Laki-laki" else 1)
+                p_weight = st.number_input("Berat badan (kg)", 30.0, 200.0, float(active_user["weight_kg"] or 65.0))
+                p_goal = st.selectbox(
+                    "Target kesehatan", GOAL_OPTIONS,
+                    index=GOAL_OPTIONS.index(active_user["goal"]) if active_user["goal"] in GOAL_OPTIONS else 0
+                )
+
+            p_save = st.form_submit_button("Simpan perubahan", type="primary", use_container_width=True)
+
+            if p_save:
+                p_errors = []
+                if not p_name.strip():
+                    p_errors.append("Nama tidak boleh kosong.")
+                if not p_username.strip():
+                    p_errors.append("Username tidak boleh kosong.")
+                if not p_email.strip() or "@" not in p_email:
+                    p_errors.append("Email tidak valid.")
+
+                if p_errors:
+                    for msg in p_errors:
+                        st.error(msg)
+                else:
+                    new_target = calculate_target(p_weight, p_height, p_age, p_gender, p_activity, p_goal)
+                    if active_user["custom_macro_mode"]:
+                        new_p, new_c, new_f = target_protein_g, target_carbs_g, target_fat_g
+                    else:
+                        new_p, new_c, new_f = default_macro_split(new_target)
+                    try:
+                        with sqlite3.connect(DB_NAME) as conn:
+                            conn.execute('''
+                                UPDATE users SET
+                                    name = ?, username = ?, email = ?, age = ?, gender = ?,
+                                    height_cm = ?, weight_kg = ?, activity_level = ?, goal = ?,
+                                    target_calories = ?, target_protein_g = ?, target_carbs_g = ?, target_fat_g = ?
+                                WHERE id = ?
+                            ''', (p_name.strip(), p_username.strip(), p_email.strip(), p_age, p_gender,
+                                  p_height, p_weight, p_activity, p_goal,
+                                  new_target, new_p, new_c, new_f, active_user_id))
+                            conn.commit()
+                        st.session_state["profile_flash"] = f"Profil diperbarui. Target kalori kamu sekarang {new_target:.0f} kcal/hari."
+                        st.rerun()
+                    except sqlite3.IntegrityError:
+                        st.error("Username atau email sudah dipakai akun lain. Coba yang lain.")
+
+    # ---------- TARGET HARIAN ----------
+    with st.container(key="profile_card_target"):
+        st.markdown("#### Target harian")
+        st.caption(f"Target kalori saat ini: **{_cur_target_cal:.0f} kcal/hari**, dihitung otomatis dari data dirimu.")
+        t_custom = st.checkbox(
+            "Gunakan target makro kustom (Keto / Bulking / Low Carb, dll)",
+            value=bool(active_user["custom_macro_mode"])
+        )
+        if t_custom:
+            t_p = st.number_input("Target protein (g)", 0.0, 400.0, float(active_user["target_protein_g"] or auto_p))
+            t_c = st.number_input("Target karbohidrat (g)", 0.0, 600.0, float(active_user["target_carbs_g"] or auto_c))
+            t_f = st.number_input("Target lemak (g)", 0.0, 300.0, float(active_user["target_fat_g"] or auto_f))
+        else:
+            t_p, t_c, t_f = auto_p, auto_c, auto_f
+            st.caption(f"Otomatis dari target kalori: protein {auto_p} g, karbo {auto_c} g, lemak {auto_f} g.")
+        t_water = st.number_input("Target air harian (ml)", 500, 5000, int(active_user["target_water_ml"] or 2000), step=100)
+
+        if st.button("Simpan target", type="primary", key="profile_save_targets", use_container_width=True):
+            with sqlite3.connect(DB_NAME) as conn:
+                conn.execute(
+                    "UPDATE users SET custom_macro_mode = ?, target_protein_g = ?, target_carbs_g = ?, target_fat_g = ?, target_water_ml = ? WHERE id = ?",
+                    (1 if t_custom else 0, t_p, t_c, t_f, t_water, active_user_id)
+                )
+                conn.commit()
+            st.session_state["profile_flash"] = "Target harian diperbarui."
+            st.rerun()
+
+    # ---------- GANTI PASSWORD ----------
+    with st.container(key="profile_card_password"):
+        st.markdown("#### Ganti password")
+        with st.form("password_form", clear_on_submit=True):
+            old_pw = st.text_input("Password saat ini", type="password", autocomplete="current-password")
+            new_pw = st.text_input("Password baru", type="password", autocomplete="new-password")
+            new_pw2 = st.text_input("Konfirmasi password baru", type="password", autocomplete="new-password")
+            pw_save = st.form_submit_button("Ganti password", use_container_width=True)
+
+            if pw_save:
+                if not verify_password(old_pw, active_user.get("password_hash")):
+                    st.error("Password saat ini salah.")
+                elif len(new_pw) < 6:
+                    st.error("Password baru minimal 6 karakter.")
+                elif new_pw != new_pw2:
+                    st.error("Konfirmasi password tidak cocok.")
+                else:
+                    with sqlite3.connect(DB_NAME) as conn:
+                        conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(new_pw), active_user_id))
+                        conn.commit()
+                    st.session_state["profile_flash"] = "Password berhasil diganti."
+                    st.rerun()
+
+
+# ====================================================
 # 12. VIRTUAL ASSISTANT (FLOATING CHAT — MUNCUL DI SEMUA HALAMAN)
 # ====================================================
 def get_va_context():
@@ -1437,7 +1496,7 @@ def handle_va_send():
     st.session_state.va_messages.append({"role": "user", "content": user_msg})
 
     if not ai_service.is_configured():
-        st.session_state.va_messages.append({"role": "assistant", "content": "API Key belum terkonfigurasi, jadi saya belum bisa menjawab. Cek file .env kamu ya."})
+        st.session_state.va_messages.append({"role": "assistant", "content": "API Key belum terkonfigurasi, jadi saya belum bisa menjawab. Cek Secrets aplikasi ya."})
         st.session_state.va_input_box = ""
         return
 
