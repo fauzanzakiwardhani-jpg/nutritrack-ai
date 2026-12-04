@@ -282,7 +282,7 @@ def create_user(username, email, password, name, age, gender, height_cm, weight_
 # 6b. JS INJECTION HELPERS (sidebar auto-collapse)
 # ----------------------------------------------------
 def inject_sidebar_autocollapse():
-    """Auto-collapse sidebar begitu salah satu opsi menu (radio navigasi) di sidebar dipilih."""
+    """Auto-collapse sidebar begitu menu navigasi atau badge profil di sidebar diklik."""
     components.html("""
         <script>
         (function() {
@@ -298,11 +298,14 @@ def inject_sidebar_autocollapse():
             }
 
             doc.addEventListener('click', function(e) {
+                const inSidebar = e.target.closest('[data-testid="stSidebar"]');
+                if (!inSidebar) return;
+
                 const label = e.target.closest('label');
-                if (!label) return;
-                const isRadio = label.closest('div[data-testid="stRadio"]');
-                const inSidebar = label.closest('[data-testid="stSidebar"]');
-                if (isRadio && inSidebar) {
+                const isRadio = label && label.closest('div[data-testid="stRadio"]');
+                const isBadge = e.target.closest('.st-key-user_badge_btn');
+
+                if (isRadio || isBadge) {
                     setTimeout(collapseSidebar, 200);
                 }
             }, true);
@@ -424,7 +427,7 @@ if active_user is None:
 active_user_id = active_user["id"]
 default_goal = active_user["goal"] or "Jaga Berat Badan"
 
-# Target makro & air diambil dari data tersimpan (diubah lewat menu "Profil Saya")
+# Target makro & air diambil dari data tersimpan (diubah lewat halaman "Profil Saya")
 _cur_target_cal = active_user["target_calories"] or 1800
 auto_p, auto_c, auto_f = default_macro_split(_cur_target_cal)
 if active_user["custom_macro_mode"]:
@@ -437,19 +440,47 @@ target_water_ml = int(active_user["target_water_ml"] or 2000)
 
 
 # ----------------------------------------------------
-# 10. SIDEBAR NAVIGATION & PROFILE MANAGEMENT
+# 10. SIDEBAR NAVIGATION
 # ----------------------------------------------------
+def go_to_profile():
+    # Callback tombol badge: pindah ke halaman Profil Saya
+    st.session_state["nav_menu"] = "Profil Saya"
+
+
 with st.sidebar:
     initial_letter = (active_user["name"] or "?").strip()[:1].upper()
+    on_profile = st.session_state.get("nav_menu") == "Profil Saya"
+
+    # Styling badge-tombol + sembunyikan opsi ke-6 ("Profil Saya") dari daftar menu
     st.markdown(f"""
-    <div class="user-badge">
-        <div class="user-avatar">{initial_letter}</div>
-        <div>
-            <div class="user-name">{active_user['name']}</div>
-            <div class="user-username">@{active_user['username'] or '-'}</div>
-        </div>
-    </div>
+    <style>
+        .st-key-user_badge_btn button {{
+            display: flex; justify-content: flex-start; align-items: center; gap: 10px;
+            text-align: left; padding: 10px 12px; border-radius: 14px;
+            background: {'#ecfdf5' if on_profile else '#f8fafc'};
+            border: 1px solid {'#10b981' if on_profile else '#eef2f1'};
+            color: #0f172a; font-weight: 700; box-shadow: none;
+        }}
+        .st-key-user_badge_btn button:hover {{ background: #ecfdf5; border-color: #a7f3d0; }}
+        .st-key-user_badge_btn button::before {{
+            content: "{initial_letter}";
+            width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0;
+            background: linear-gradient(135deg, #10b981, #059669); color: #fff;
+            display: flex; align-items: center; justify-content: center; font-weight: 800;
+        }}
+        div[data-testid="stSidebar"] div[data-testid="stRadio"] div[role="radiogroup"] > label:nth-child(6) {{
+            display: none;
+        }}
+    </style>
     """, unsafe_allow_html=True)
+
+    st.button(
+        f"{active_user['name']} :gray[@{active_user['username'] or '-'}]",
+        key="user_badge_btn",
+        on_click=go_to_profile,
+        use_container_width=True,
+        help="Buka halaman Profil Saya",
+    )
 
     if st.button("Logout", use_container_width=True):
         for key in list(st.session_state.keys()):
@@ -465,12 +496,14 @@ with st.sidebar:
 
     inject_sidebar_autocollapse()
 
+    # "Profil Saya" tetap ada sebagai opsi ke-6 (supaya routing elif tetap jalan),
+    # tapi disembunyikan lewat CSS di atas.
     menu_options = ["Log & Rekomendasi", "Input Makanan", "Hidrasi", "Analytics & Trend", "Export Data", "Profil Saya"]
     menu_raw = st.radio(
         "Pilih Halaman:",
         menu_options,
-        index=0,
-        label_visibility="collapsed"
+        key="nav_menu",              # key wajib, supaya bisa diatur dari tombol badge
+        label_visibility="collapsed",
     )
     menu_selection = menu_raw
 
@@ -1305,7 +1338,7 @@ elif "Export Data" in menu_selection:
 
 
 # ====================================================
-# PAGE 6: PROFIL SAYA (EDIT DATA DIRI)
+# PAGE 6: PROFIL SAYA (EDIT DATA DIRI) — dibuka lewat klik badge profil di sidebar
 # ====================================================
 elif "Profil Saya" in menu_selection:
     _pflash = st.session_state.pop("profile_flash", None)
