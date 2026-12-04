@@ -442,16 +442,22 @@ target_water_ml = int(active_user["target_water_ml"] or 2000)
 # ----------------------------------------------------
 # 10. SIDEBAR NAVIGATION
 # ----------------------------------------------------
+# Halaman Profil TIDAK ada di daftar menu. Ia dibuka lewat badge di atas sidebar:
+# saat badge diklik, pilihan radio dikosongkan (None) sehingga menu mana pun yang
+# diklik berikutnya selalu terdeteksi sebagai perubahan dan langsung pindah halaman.
+if "nav_menu" not in st.session_state:
+    st.session_state["nav_menu"] = "Log & Rekomendasi"
+
+
 def go_to_profile():
-    # Callback tombol badge: pindah ke halaman Profil Saya
-    st.session_state["nav_menu"] = "Profil Saya"
+    st.session_state["nav_menu"] = None
 
 
 with st.sidebar:
     initial_letter = (active_user["name"] or "?").strip()[:1].upper()
-    on_profile = st.session_state.get("nav_menu") == "Profil Saya"
+    on_profile = st.session_state.get("nav_menu") is None
 
-    # Styling badge-tombol + sembunyikan opsi ke-6 ("Profil Saya") dari daftar menu
+    # Styling badge-tombol profil
     st.markdown(f"""
     <style>
         .st-key-user_badge_btn button {{
@@ -467,9 +473,6 @@ with st.sidebar:
             width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0;
             background: linear-gradient(135deg, #10b981, #059669); color: #fff;
             display: flex; align-items: center; justify-content: center; font-weight: 800;
-        }}
-        div[data-testid="stSidebar"] div[data-testid="stRadio"] div[role="radiogroup"] > label:nth-child(6) {{
-            display: none;
         }}
     </style>
     """, unsafe_allow_html=True)
@@ -496,16 +499,16 @@ with st.sidebar:
 
     inject_sidebar_autocollapse()
 
-    # "Profil Saya" tetap ada sebagai opsi ke-6 (supaya routing elif tetap jalan),
-    # tapi disembunyikan lewat CSS di atas.
-    menu_options = ["Log & Rekomendasi", "Input Makanan", "Hidrasi", "Analytics & Trend", "Export Data", "Profil Saya"]
+    menu_options = ["Log & Rekomendasi", "Input Makanan", "Hidrasi", "Analytics & Trend", "Export Data"]
     menu_raw = st.radio(
         "Pilih Halaman:",
         menu_options,
-        key="nav_menu",              # key wajib, supaya bisa diatur dari tombol badge
+        index=None,                  # None = tidak ada yang terpilih saat di halaman Profil
+        key="nav_menu",
         label_visibility="collapsed",
     )
-    menu_selection = menu_raw
+    # Radio kosong berarti badge profil yang sedang aktif
+    menu_selection = menu_raw if menu_raw else "Profil Saya"
 
     st.divider()
     st.caption("💬 **Ulasan & Feedback**")
