@@ -484,9 +484,6 @@ with st.sidebar:
     )
 
     st.divider()
-    st.caption("👤 Ubah data diri & target harian di menu **Profil Saya**.")
-
-    st.divider()
     st.markdown("Pengaturan Data")
     if st.button("Reset Riwayat Saya", type="secondary", use_container_width=True):
         with sqlite3.connect(DB_NAME) as conn:
